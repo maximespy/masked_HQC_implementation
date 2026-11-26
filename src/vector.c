@@ -2,6 +2,26 @@
 
 #include "barrett.h"
 #include "vector.h"
+#include "prng.h"
+
+/**
+ * @brief Random permutation of {0, ..., n-1} (Fisher-Yates), used to shuffle
+ * the order of loop iterations (hiding, see Hesse et al. "Power Reveals,
+ * Timing Conceals", Section 4.4)
+ *
+ * Uses multiply-shift instead of % to avoid variable-time division.
+ */
+static void random_permutation(uint32_t perm[], const size_t n) {
+  for (size_t k = 0; k < n; ++k) {
+    perm[k] = (uint32_t)k;
+  }
+  for (size_t k = n - 1; k > 0; --k) {
+    size_t r = (size_t)(((uint64_t)next_32() * (uint64_t)(k + 1)) >> 32);
+    uint32_t t = perm[k];
+    perm[k] = perm[r];
+    perm[r] = t;
+  }
+}
 
 /**
  * @brief Generate a masked 64-bits value with one single non-zero bit at
@@ -11,42 +31,36 @@
  *
  * @param[out] [res] 64-bits N_SHARES-shares boolean-masked value with one
  * single non-zero bit at position pos
- * @param[inout] [pos] 64-bits N_SHARES-shares boolean-masked position of the
- * non-zero bit in output value (refreshed)
+ * @param[in] [pos] 64-bits N_SHARES-shares boolean-masked position of the
+ * non-zero bit in output value
  */
 void MSK_single_bit_mask(MSK_uint64_t ret, MSK_uint64_t pos) {
   memset(ret, 0, 8 * (N_SHARES));
-  MSK_uint64_t mask = {0};
-  mask[0] = 1;
-  MSK_SNI_64b_inplace_refresh(pos); // no path from input to output
   MSK_uint64_t tmp;
   MSK_uint64_t mintmp;
   MSK_uint64_t tmp_or_mintmp;
-  MSK_uint64_t min_tom; // - ((uint64_t)(tmp | (0 - tmp)) >> 63))
-  MSK_uint64_t mask_and_tmp;
+  uint32_t perm[64];
 
-  for (size_t i = 0; i < 64; ++i) {
+  // no path from input to output: ret only depends on SNI_or outputs
+  // iterations are shuffled (hiding against SPA)
+  random_permutation(perm, 64);
+
+  for (size_t ii = 0; ii < 64; ++ii) {
+    size_t i = perm[ii];
     // tmp = pos - i;
     MSK_64b_semi_add(tmp, pos, UINT64_MAX - i + 1);
 
-    // tmp = 0 - (1 - ((uint64_t)(tmp | (0 - tmp)) >> 63)); // tmp = 0xF...F if
-    // pos == i, else tmp = 0
+    // tmp = 1 ^ ((uint64_t)(tmp | (0 - tmp)) >> 63); // tmp = 1 if pos == i,
+    // else tmp = 0 (no all-ones bitmask, Hesse et al. Alg. 7)
     MSK_64b_neg(mintmp, tmp);
     MSK_SNI_64b_inplace_refresh(mintmp);
     MSK_SNI_64b_or(tmp_or_mintmp, tmp, mintmp);
     MSK_64b_right_shift(tmp_or_mintmp, tmp_or_mintmp, 63);
+    tmp_or_mintmp[0] ^= 1;
 
-    MSK_64b_neg(min_tom, tmp_or_mintmp);
-
-    MSK_64b_semi_add(min_tom, min_tom, 1);
-    MSK_64b_neg(tmp, min_tom);
-
-    // ret |= mask & tmp;
-    MSK_SNI_64b_inplace_refresh(tmp);
-    MSK_SNI_64b_and(mask_and_tmp, mask, tmp);
-    MSK_SNI_64b_inplace_refresh(ret);
-    MSK_SNI_64b_or(ret, ret, mask_and_tmp);
-    MSK_64b_left_shift(mask, mask, 1);
+    // ret |= tmp << i; (exactly one i matches: OR = XOR)
+    MSK_64b_left_shift(tmp_or_mintmp, tmp_or_mintmp, i);
+    MSK_64b_xor(ret, ret, tmp_or_mintmp);
   }
 }
 
@@ -73,7 +87,7 @@ void MSK_vect_set_random_fixed_weight(MSK_uint64_t v[],
         support[i][d] ^= ((uint32_t)rand_u8[4 * i + j][d]) << (8 * j);
       }
     }
-    // support is refreshed in Barrett -> no path from input to output
+    // no path from input to output in Barrett (B2A and MSK_32b_if are SNI)
     MSK_barrett(r, support[i], i);
     MSK_32b_semi_add(support[i], r, i);
   }
@@ -101,10 +115,18 @@ void MSK_vect_set_random_fixed_weight(MSK_uint64_t v[],
     MSK_single_bit_mask(bit_tab[i], pos);
   }
 
+
   // PQClean Sparse to dense conversion
-  for (size_t i = 0; i < VEC_N_SIZE_64; ++i) {
+  // both loops are shuffled (hiding against SPA, Hesse et al. Section 4.4)
+  uint32_t perm_i[VEC_N_SIZE_64];
+  uint32_t perm_j[PARAM_OMEGA_R];
+  random_permutation(perm_i, VEC_N_SIZE_64);
+  for (size_t ii = 0; ii < VEC_N_SIZE_64; ++ii) {
+    size_t i = perm_i[ii];
     MSK_uint64_t val = {0};
-    for (size_t j = 0; j < weight; ++j) {
+    random_permutation(perm_j, weight);
+    for (size_t jj = 0; jj < weight; ++jj) {
+      size_t j = perm_j[jj];
       // tmp = (uint32_t)(i - index_tab[j]);
       MSK_32b_neg(min_it, index_tab[j]);
       MSK_32b_semi_add(tmp, min_it, i);
@@ -131,13 +153,14 @@ void MSK_vect_set_random_fixed_weight(MSK_uint64_t v[],
   }
 }
 
+
 void vect_set_random(uint64_t v[VEC_N_SIZE_64], seedexpander_ctx *ctx) {
-  uint8_t rand_bytes[VEC_N_SIZE_BYTES] = {0};
+uint8_t rand_bytes[VEC_N_SIZE_BYTES] = {0};
 
-  seedexpander(rand_bytes, ctx, VEC_N_SIZE_BYTES);
+seedexpander(rand_bytes, ctx, VEC_N_SIZE_BYTES);
 
-  memcpy(v, rand_bytes, VEC_N_SIZE_BYTES);
-  v[VEC_N_SIZE_64 - 1] &= BITMASK(PARAM_N, 64);
+memcpy(v, rand_bytes, VEC_N_SIZE_BYTES);
+v[VEC_N_SIZE_64 - 1] &= BITMASK(PARAM_N, 64);
 }
 
 void MSK_vect_add(MSK_uint64_t o[], MSK_uint64_t v1[], MSK_uint64_t v2[],
@@ -153,8 +176,9 @@ void MSK_vect_compare(MSK_uint64_t r, MSK_uint64_t v1[], MSK_uint64_t v2[],
                       const size_t size) {
   for (size_t i = 0; i < size; i++) {
     MSK_uint64_t tmp = {0};
-    MSK_SNI_64b_inplace_refresh(v1[i]); // no path from input to output
-    MSK_SNI_64b_inplace_refresh(v2[i]);
+    // NI, no refresh: v1[i] ^ v2[i] only feeds MSK_64b_eq (NI), whose output
+    // and the OR chain are SNI AND outputs (no path from input to output). In
+    // decaps v1 is public (u, v from the ciphertext).
     MSK_64b_eq(tmp, v1[i], v2[i]);
     MSK_SNI_64b_or(r, r, tmp);
   }

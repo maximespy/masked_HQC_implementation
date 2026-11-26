@@ -353,6 +353,8 @@ INSTANTIATE_M8_16_32_64
       g[i] = a[i] & b;                                                         \
     }                                                                          \
     p[0] ^= b;                                                                 \
+    /* g and p both depend on a: cut g (first AND and output x) */            \
+    MSK_SNI_##BW##b_inplace_refresh(g);                                        \
                                                                                \
     for (size_t j = 0; j < LOG2M1(BW); j++) {                                  \
       uint8_t pow = 1 << j;                                                    \
@@ -361,7 +363,6 @@ INSTANTIATE_M8_16_32_64
         t1[i] = p[i] << pow;                                                   \
       }                                                                        \
                                                                                \
-      MSK_uint##BW##_t t2;                                                     \
       MSK_SNI_##BW##b_and(t2, t0, p);                                          \
       for (size_t i = 0; i < N_SHARES; i++) {                                  \
         t0[i] = t2[i];                                                         \
@@ -524,6 +525,8 @@ INSTANTIATE_M8_16_32_64
       t0[0] ^= (((uint##BW##_t)1 << i) - 1);                                   \
       t1[0] ^= (((uint##BW##_t)1 << i) - 1);                                   \
                                                                                \
+      /* t0 and t1 both depend on x: cut one of them before the AND */        \
+      MSK_SNI_##BW##b_inplace_refresh(t1);                                     \
       MSK_SNI_##BW##b_and(x, t0, t1);                                          \
       x[0] ^= (((uint##BW##_t)1 << i) - 1);                                    \
     }                                                                          \

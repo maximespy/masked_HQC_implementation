@@ -131,6 +131,11 @@ void MSK_KeccakF1600_StatePermute(MSK_uint64_t state[25]) {
     MSK_64b_left_rotate(BCo, Amo, 21);
     MSK_64b_xor(Asu, Asu, Du);
     MSK_64b_left_rotate(BCu, Asu, 14);
+    // chi ANDs (BCe,BCi) (BCi,BCo) (BCo,BCu) (BCu,BCa) (BCa,BCe) have inputs
+    // sharing ancestors through theta: refresh a vertex cover {BCa,BCe,BCo}
+    MSK_SNI_64b_inplace_refresh(BCa);
+    MSK_SNI_64b_inplace_refresh(BCe);
+    MSK_SNI_64b_inplace_refresh(BCo);
     MSK_KeccakF_Chi(Eba, BCe, BCi, BCa);
     Eba[0] ^= (uint64_t)KeccakF_RoundConstants[round];
     MSK_KeccakF_Chi(Ebe, BCi, BCo, BCe);
@@ -147,6 +152,11 @@ void MSK_KeccakF1600_StatePermute(MSK_uint64_t state[25]) {
     MSK_64b_left_rotate(BCo, Ame, 45);
     MSK_64b_xor(Asi, Asi, Di);
     MSK_64b_left_rotate(BCu, Asi, 61);
+    // chi ANDs (BCe,BCi) (BCi,BCo) (BCo,BCu) (BCu,BCa) (BCa,BCe) have inputs
+    // sharing ancestors through theta: refresh a vertex cover {BCa,BCe,BCo}
+    MSK_SNI_64b_inplace_refresh(BCa);
+    MSK_SNI_64b_inplace_refresh(BCe);
+    MSK_SNI_64b_inplace_refresh(BCo);
     MSK_KeccakF_Chi(Ega, BCe, BCi, BCa);
     MSK_KeccakF_Chi(Ege, BCi, BCo, BCe);
     MSK_KeccakF_Chi(Egi, BCo, BCu, BCi);
@@ -162,6 +172,11 @@ void MSK_KeccakF1600_StatePermute(MSK_uint64_t state[25]) {
     MSK_64b_left_rotate(BCo, Amu, 8);
     MSK_64b_xor(Asa, Asa, Da);
     MSK_64b_left_rotate(BCu, Asa, 18);
+    // chi ANDs (BCe,BCi) (BCi,BCo) (BCo,BCu) (BCu,BCa) (BCa,BCe) have inputs
+    // sharing ancestors through theta: refresh a vertex cover {BCa,BCe,BCo}
+    MSK_SNI_64b_inplace_refresh(BCa);
+    MSK_SNI_64b_inplace_refresh(BCe);
+    MSK_SNI_64b_inplace_refresh(BCo);
     MSK_KeccakF_Chi(Eka, BCe, BCi, BCa);
     MSK_KeccakF_Chi(Eke, BCi, BCo, BCe);
     MSK_KeccakF_Chi(Eki, BCo, BCu, BCi);
@@ -177,6 +192,11 @@ void MSK_KeccakF1600_StatePermute(MSK_uint64_t state[25]) {
     MSK_64b_left_rotate(BCo, Ami, 15);
     MSK_64b_xor(Aso, Aso, Do);
     MSK_64b_left_rotate(BCu, Aso, 56);
+    // chi ANDs (BCe,BCi) (BCi,BCo) (BCo,BCu) (BCu,BCa) (BCa,BCe) have inputs
+    // sharing ancestors through theta: refresh a vertex cover {BCa,BCe,BCo}
+    MSK_SNI_64b_inplace_refresh(BCa);
+    MSK_SNI_64b_inplace_refresh(BCe);
+    MSK_SNI_64b_inplace_refresh(BCo);
     MSK_KeccakF_Chi(Ema, BCe, BCi, BCa);
     MSK_KeccakF_Chi(Eme, BCi, BCo, BCe);
     MSK_KeccakF_Chi(Emi, BCo, BCu, BCi);
@@ -192,6 +212,11 @@ void MSK_KeccakF1600_StatePermute(MSK_uint64_t state[25]) {
     MSK_64b_left_rotate(BCo, Ama, 41);
     MSK_64b_xor(Ase, Ase, De);
     MSK_64b_left_rotate(BCu, Ase, 2);
+    // chi ANDs (BCe,BCi) (BCi,BCo) (BCo,BCu) (BCu,BCa) (BCa,BCe) have inputs
+    // sharing ancestors through theta: refresh a vertex cover {BCa,BCe,BCo}
+    MSK_SNI_64b_inplace_refresh(BCa);
+    MSK_SNI_64b_inplace_refresh(BCe);
+    MSK_SNI_64b_inplace_refresh(BCo);
     MSK_KeccakF_Chi(Esa, BCe, BCi, BCa);
     MSK_KeccakF_Chi(Ese, BCi, BCo, BCe);
     MSK_KeccakF_Chi(Esi, BCo, BCu, BCi);
@@ -227,6 +252,11 @@ void MSK_KeccakF1600_StatePermute(MSK_uint64_t state[25]) {
     MSK_64b_left_rotate(BCo, Emo, 21);
     MSK_64b_xor(Esu, Esu, Du);
     MSK_64b_left_rotate(BCu, Esu, 14);
+    // chi ANDs (BCe,BCi) (BCi,BCo) (BCo,BCu) (BCu,BCa) (BCa,BCe) have inputs
+    // sharing ancestors through theta: refresh a vertex cover {BCa,BCe,BCo}
+    MSK_SNI_64b_inplace_refresh(BCa);
+    MSK_SNI_64b_inplace_refresh(BCe);
+    MSK_SNI_64b_inplace_refresh(BCo);
     MSK_KeccakF_Chi(Aba, BCe, BCi, BCa);
     Aba[0] ^= (uint64_t)KeccakF_RoundConstants[round + 1];
     MSK_KeccakF_Chi(Abe, BCi, BCo, BCe);
@@ -243,6 +273,11 @@ void MSK_KeccakF1600_StatePermute(MSK_uint64_t state[25]) {
     MSK_64b_left_rotate(BCo, Eme, 45);
     MSK_64b_xor(Esi, Esi, Di);
     MSK_64b_left_rotate(BCu, Esi, 61);
+    // chi ANDs (BCe,BCi) (BCi,BCo) (BCo,BCu) (BCu,BCa) (BCa,BCe) have inputs
+    // sharing ancestors through theta: refresh a vertex cover {BCa,BCe,BCo}
+    MSK_SNI_64b_inplace_refresh(BCa);
+    MSK_SNI_64b_inplace_refresh(BCe);
+    MSK_SNI_64b_inplace_refresh(BCo);
     MSK_KeccakF_Chi(Aga, BCe, BCi, BCa);
     MSK_KeccakF_Chi(Age, BCi, BCo, BCe);
     MSK_KeccakF_Chi(Agi, BCo, BCu, BCi);
@@ -258,6 +293,11 @@ void MSK_KeccakF1600_StatePermute(MSK_uint64_t state[25]) {
     MSK_64b_left_rotate(BCo, Emu, 8);
     MSK_64b_xor(Esa, Esa, Da);
     MSK_64b_left_rotate(BCu, Esa, 18);
+    // chi ANDs (BCe,BCi) (BCi,BCo) (BCo,BCu) (BCu,BCa) (BCa,BCe) have inputs
+    // sharing ancestors through theta: refresh a vertex cover {BCa,BCe,BCo}
+    MSK_SNI_64b_inplace_refresh(BCa);
+    MSK_SNI_64b_inplace_refresh(BCe);
+    MSK_SNI_64b_inplace_refresh(BCo);
     MSK_KeccakF_Chi(Aka, BCe, BCi, BCa);
     MSK_KeccakF_Chi(Ake, BCi, BCo, BCe);
     MSK_KeccakF_Chi(Aki, BCo, BCu, BCi);
@@ -273,6 +313,11 @@ void MSK_KeccakF1600_StatePermute(MSK_uint64_t state[25]) {
     MSK_64b_left_rotate(BCo, Emi, 15);
     MSK_64b_xor(Eso, Eso, Do);
     MSK_64b_left_rotate(BCu, Eso, 56);
+    // chi ANDs (BCe,BCi) (BCi,BCo) (BCo,BCu) (BCu,BCa) (BCa,BCe) have inputs
+    // sharing ancestors through theta: refresh a vertex cover {BCa,BCe,BCo}
+    MSK_SNI_64b_inplace_refresh(BCa);
+    MSK_SNI_64b_inplace_refresh(BCe);
+    MSK_SNI_64b_inplace_refresh(BCo);
     MSK_KeccakF_Chi(Ama, BCe, BCi, BCa);
     MSK_KeccakF_Chi(Ame, BCi, BCo, BCe);
     MSK_KeccakF_Chi(Ami, BCo, BCu, BCi);
@@ -288,6 +333,11 @@ void MSK_KeccakF1600_StatePermute(MSK_uint64_t state[25]) {
     MSK_64b_left_rotate(BCo, Ema, 41);
     MSK_64b_xor(Ese, Ese, De);
     MSK_64b_left_rotate(BCu, Ese, 2);
+    // chi ANDs (BCe,BCi) (BCi,BCo) (BCo,BCu) (BCu,BCa) (BCa,BCe) have inputs
+    // sharing ancestors through theta: refresh a vertex cover {BCa,BCe,BCo}
+    MSK_SNI_64b_inplace_refresh(BCa);
+    MSK_SNI_64b_inplace_refresh(BCe);
+    MSK_SNI_64b_inplace_refresh(BCo);
     MSK_KeccakF_Chi(Asa, BCe, BCi, BCa);
     MSK_KeccakF_Chi(Ase, BCi, BCo, BCe);
     MSK_KeccakF_Chi(Asi, BCo, BCu, BCi);

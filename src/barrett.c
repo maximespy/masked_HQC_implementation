@@ -99,8 +99,8 @@ void MSK_barrett(MSK_uint32_t x, MSK_uint32_t a, const uint8_t i) {
   // Actual modulus
   n = PARAM_N - i;
 
-  // Cut path between inputs and outputs
-  MSK_SNI_32b_inplace_refresh(a);
+  // No path between inputs and outputs: a only goes to B2A (SNI), and x only
+  // depends on the two SNI ANDs of MSK_32b_if
 
   // q = (a * m) >> k
   MSK_32b_to_64b_copy(a64, a);
@@ -117,7 +117,7 @@ void MSK_barrett(MSK_uint32_t x, MSK_uint32_t a, const uint8_t i) {
   MSK_64b_UNMSK_32b_mul(ari_qn, ari_q, n);
 
   // a - q * n
-  MSKA_SNI_64b_inplace_refresh(ari_a);
+  // (no refresh on ari_a: it feeds two different SNI A2B, no reconvergence)
   MSK_64b_sharewise_sub(ari_a_qn, ari_a, ari_qn);
   MSK_arithmetic_to_boolean(a_qn, ari_a_qn, N_SHARES);
 
@@ -129,8 +129,8 @@ void MSK_barrett(MSK_uint32_t x, MSK_uint32_t a, const uint8_t i) {
   // z = sign of A
   MSK_32b_right_shift(z, A, 31);
 
-  MSK_SNI_32b_inplace_refresh(a_qn32);
-  MSK_SNI_32b_inplace_refresh(A);
+  // a_qn32 and A both reach the ANDs of MSK_32b_if through z: cut z once
+  MSK_SNI_32b_inplace_refresh(z);
 
   // Final subtraction needed if z = 1
   MSK_32b_if(x, A, a_qn32, z);

@@ -7,8 +7,8 @@ The masking order, the HQC security level, and several other parameters are conf
 
 ## Authors
 
-- **Maxime SPYROPOULOS** — [@maximespy](https://github.com/maximespy)  
-- **Guillaume GOY** — [@guillaume-goy](https://github.com/guillaume-goy)
+- **Maxime SPYROPOULOS** — [@pseudoGitHub](https://github.com/Tchoupignouf)  
+- **Guillaume GOY** — [@pseudoGitHub](https://github.com/guillaume-goy)
 - **Nicolas ARAGON**
 - **Philippe GABORIT**
 - **Renaud PACALET**
@@ -17,6 +17,7 @@ The masking order, the HQC security level, and several other parameters are conf
 
 ## Structure
 
+```
 .
 ├── Doxyfile             Doxygen file
 ├── KATs/                Known Answer Tests for HQC-128, HQC-192 and HQC-256
@@ -26,6 +27,7 @@ The masking order, the HQC security level, and several other parameters are conf
 ├── Makefile             GNU-make Makefile to automate build and tests
 ├── README.md            This file
 └── src/                 C source files
+```
 
 ## Compilation
 

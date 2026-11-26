@@ -86,7 +86,8 @@ int MSK_crypto_kem_enc(uint8_t ct[CIPHERTEXT_BYTES],
       VEC_K_SIZE_BYTES + (SALT_SIZE_BYTES * 2) + SALT_SIZE_BYTES, G_FCT_DOMAIN);
 
   // Encrypting m
-  MSK_SNI_8b_inplace_refresh_array(m, VEC_K_SIZE_BYTES);
+  // (no refresh of m: MSK_shake256_512_ds has just refreshed tmp, hence m, in
+  // place, and inside encrypt m only reaches MSK_vect_add, which cuts it)
   MSK_hqc_pke_encrypt(MSK_u, MSK_v, m, theta, pk);
 
   // Computing shared secret
@@ -196,7 +197,7 @@ void MSK_crypto_kem_dec(MSK_uint8_t ss[SHARED_SECRET_BYTES], MSK_uint8_t result,
   // Encrypting m'
   MSK_hqc_pke_encrypt(u2, v2, m, theta, pk); // encrypt is MIMO-SNI
 
-  // Check if c != c'. MSK_vect_compare is MIMO-SNI.
+  // Check if c != c'. MSK_vect_compare is NI (u, v are public).
   // res64 |= 0 if MSK_u==u2, else res64 |= 1
   MSK_vect_compare(res64, MSK_u, u2, VEC_N_SIZE_64);
   // res64 |= 0 if MSK_u==u2, else res64 |= 1
@@ -205,8 +206,9 @@ void MSK_crypto_kem_dec(MSK_uint8_t ss[SHARED_SECRET_BYTES], MSK_uint8_t result,
   MSK_64b_to_8b_copy(result, res64);
 
   for (size_t i = 0; i < VEC_K_SIZE_BYTES; ++i) {
+    // result only feeds SNI ANDs (inside MSK_8b_if) with independent m and
+    // sigma: no refresh needed
     MSK_8b_if(tmp[i], m[i], sigma[i], result);
-    MSK_SNI_8b_inplace_refresh(result);
   }
 
   // Computing shared secret

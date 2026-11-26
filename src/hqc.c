@@ -125,7 +125,8 @@ void MSK_hqc_pke_encrypt(MSK_uint64_t u[VEC_N_SIZE_64],
   MSK_vect_add(tmp2, e, tmp2, VEC_N_SIZE_64);
   MSK_vect_add(tmp2, tmp1, tmp2, VEC_N_SIZE_64);
   MSK_vect_resize(v, PARAM_N1N2, tmp2, PARAM_N);
-  // vect_mul, vect_add, vect_resize and encode are MIMO-SNI -> no refresh
+  // vect_mul and encode are NI; vect_add refreshes its inputs (MIMO-SNI):
+  // u and v only depend on refresh outputs
 
 #if VERBOSITY_LEVEL != 0
   MSK_64b_fprintf_array(stdout, "\nh: ", h, VEC_N_SIZE_64, "\n");
@@ -155,15 +156,14 @@ uint8_t MSK_hqc_pke_decrypt(MSK_uint8_t m[VEC_K_SIZE_BYTES],
 
   // Retrieve x, y, pk from secret key
   MSK_hqc_secret_key_from_string(y, sigma, sk);
-#ifdef MIMOSNI
-  MSK_SNI_8b_inplace_refresh_array(sigma, VEC_K_SIZE_BYTES);
-#endif
+  // no refresh of sigma: it is a copy of the refreshed sk, and only reaches
+  // the sigma output (the seed part of sk is cut in seedexpander_init)
 
   // Compute v - u.y
   MSK_vect_resize(tmp1, PARAM_N, v, PARAM_N1N2);
-  MSK_vect_mul(tmp2, y, u); // is an input that is public :no refresh
+  MSK_vect_mul(tmp2, y, u); // u is public; vect_mul is NI
   MSK_vect_add(tmp2, tmp1, tmp2, VEC_N_SIZE_64);
-  // vect_add, mult and resize are MIMO-SNI: no refresh needed
+  // vect_add refreshes its inputs (cuts the share-wise path from y)
 
 #if VERBOSITY_LEVEL != 0
   MSK_64b_fprintf_array(stdout, "\n\nu: ", u, VEC_N_SIZE_64, "\n");

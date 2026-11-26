@@ -995,9 +995,9 @@ void MSK_rs_compute_syndromes(MSK_uint16_t syndromes[2 * PARAM_DELTA],
     for (size_t j = 1; j < PARAM_N1; ++j) {
       // syndromes[i] ^= PQCLEAN_HQC128_CLEAN_gf_mul(cdw[j],
       // alpha_ij_pow[i][j - 1]);
+      // (MSK_semi_gf_mul refreshes cdw16[j] in place before use)
       MSK_semi_gf_mul(tmp, cdw16[j], alpha_ij_pow[i][j - 1]);
       MSK_16b_xor(syndromes[i], syndromes[i], tmp);
-      MSK_SNI_16b_inplace_refresh(cdw16[j]);
     }
     // syndromes[i] ^= cdw[0];
     MSK_16b_xor(syndromes[i], syndromes[i], cdw16[0]);
@@ -1027,12 +1027,16 @@ void MSK_rs_compute_syndromes(MSK_uint16_t syndromes[2 * PARAM_DELTA],
  * This means only the first PARAM_DELTA + 1 coefficients of sigma are of value
  * and we only need to save its first PARAM_DELTA - 1 coefficients.
  *
+ * NI gadget: every non-linear operation is an SNI AND, MSK_gf_mul or
+ * MSK_gf_inverse (both refresh their inputs and output), and share-wise
+ * accumulators never reconverge, so no extra refresh is needed.
+ *
  * @param[out] [sigma] ELP, array of PARAM_DELTA + 1 16-bits N_SHARES-shares
  * boolean-masked values
  * @param[out] [deg_sigma] Masked degree of ELP, 16-bits N_SHARES-shares
  * boolean-masked value
  * @param[in] syndromes Input syndromes, array of (at least) 2*PARAM_DELTA
- * 16-bits N_SHARES-shares boolean-masked values (refreshed)
+ * 16-bits N_SHARES-shares boolean-masked values
  */
 
 void MSK_compute_elp(MSK_uint16_t sigma[PARAM_DELTA + 1],
@@ -1079,18 +1083,14 @@ void MSK_compute_elp(MSK_uint16_t sigma[PARAM_DELTA + 1],
     // dd = PQCLEAN_HQC128_CLEAN_gf_mul(d,
     // PQCLEAN_HQC128_CLEAN_gf_inverse(d_p));
     MSK_gf_mul(dd, d, tmp);
-    MSK_SNI_16b_inplace_refresh(d);
 
     for (size_t i = 1; (i <= mu + 1U) && (i <= PARAM_DELTA); ++i) {
       MSK_gf_mul(tmp, dd, X_sigma_p[i]);
-      MSK_SNI_16b_inplace_refresh(X_sigma_p[i]);
-      MSK_SNI_16b_inplace_refresh(dd);
       // sigma[i] ^= PQCLEAN_HQC128_CLEAN_gf_mul(dd, X_sigma_p[i]);
       MSK_16b_xor(sigma[i], sigma[i], tmp);
     }
 
     MSK_16b_sub(deg_X, mu_masked, pp);
-    MSK_SNI_16b_inplace_refresh(pp);
     // deg_X_sigma_p = deg_X + deg_sigma_p;
     MSK_16b_add(deg_X_sigma_p, deg_X, deg_sigma_p);
 
@@ -1098,7 +1098,6 @@ void MSK_compute_elp(MSK_uint16_t sigma[PARAM_DELTA + 1],
     MSK_16b_right_shift(tmp, tmp, 15);
     MSK_16b_neg(mask1, tmp); // mask1 = -((uint16_t -d >> 15))
 
-    MSK_SNI_16b_inplace_refresh(deg_sigma);
     MSK_16b_sub(tmp, deg_sigma, deg_X_sigma_p);
     MSK_16b_right_shift(tmp, tmp, 15);
     // mask2 = -((uint16_t) (deg_sigma - deg_X_sigma_p) >> 15);
@@ -1106,12 +1105,9 @@ void MSK_compute_elp(MSK_uint16_t sigma[PARAM_DELTA + 1],
 
     MSK_SNI_16b_and(mask12, mask1, mask2); // mask12 = mask1 & mask2;
 
-    MSK_SNI_16b_inplace_refresh(deg_sigma);
-    MSK_SNI_16b_inplace_refresh(deg_X_sigma_p);
     MSK_16b_xor(tmp, deg_X_sigma_p, deg_sigma);
 
     MSK_SNI_16b_and(tmp2, tmp, mask12);
-    MSK_SNI_16b_inplace_refresh(deg_sigma);
     // deg_sigma ^= mask12 & (deg_X_sigma_p ^ deg_sigma);
     MSK_16b_xor(deg_sigma, deg_sigma, tmp2);
 
@@ -1119,40 +1115,27 @@ void MSK_compute_elp(MSK_uint16_t sigma[PARAM_DELTA + 1],
       break;
     }
 
-    MSK_SNI_16b_inplace_refresh(mu_masked);
     MSK_16b_xor(tmp, mu_masked, pp);
-    MSK_SNI_16b_inplace_refresh(mask12);
     MSK_SNI_16b_and(tmp2, tmp, mask12);
-    MSK_SNI_16b_inplace_refresh(pp);
     MSK_16b_xor(pp, pp, tmp2); // pp ^= mask12 & (mu ^ pp);
-    MSK_SNI_16b_inplace_refresh(d);
-    MSK_SNI_16b_inplace_refresh(d_p);
     MSK_16b_xor(tmp, d, d_p);
-    MSK_SNI_16b_inplace_refresh(mask12);
     MSK_SNI_16b_and(tmp2, tmp, mask12);
-    MSK_SNI_16b_inplace_refresh(d_p);
     MSK_16b_xor(d_p, d_p, tmp2); // d_p ^= mask12 & (d ^ d_p);
 
     for (size_t j = PARAM_DELTA; j; --j) {
       // X_sigma_p[j] = (mask12 & sigma_copy[j - 1]) ^ (~mask12 & X_sigma_p[j -
       // 1]);
-      MSK_SNI_16b_inplace_refresh(mask12);
       MSK_SNI_16b_and(tmp, mask12, sigma_copy[j - 1]);
       MSK_uint16_t not_mask12;
       MSK_16b_to_16b_copy(not_mask12, mask12);
-      not_mask12[0] ^= (uint16_t)(-1); // mask12 <- ~mask12 -- à vérifier !
+      not_mask12[0] ^= (uint16_t)(-1); // not_mask12 <- ~mask12 (NOT on share 0)
 
-      MSK_SNI_16b_inplace_refresh(X_sigma_p[j - 1]);
       MSK_SNI_16b_and(tmp2, not_mask12, X_sigma_p[j - 1]);
       MSK_16b_xor(X_sigma_p[j], tmp, tmp2);
-      MSK_SNI_16b_inplace_refresh(tmp);
     }
 
-    MSK_SNI_16b_inplace_refresh(deg_sigma_p);
     MSK_16b_xor(tmp, deg_sigma_copy, deg_sigma_p);
-    MSK_SNI_16b_inplace_refresh(mask12);
     MSK_SNI_16b_and(tmp2, mask12, tmp);
-    MSK_SNI_16b_inplace_refresh(deg_sigma_p);
     // deg_sigma_p ^= mask12 & (deg_sigma_copy ^ deg_sigma_p);
     MSK_16b_xor(deg_sigma_p, deg_sigma_p, tmp2);
 
@@ -1161,8 +1144,6 @@ void MSK_compute_elp(MSK_uint16_t sigma[PARAM_DELTA + 1],
     for (size_t k = 1; (k <= mu + 1U) && (k <= PARAM_DELTA); ++k) {
       // d ^= PQCLEAN_HQC128_CLEAN_gf_mul(sigma[k], syndromes[mu + 1 - k]);
       MSK_gf_mul(tmp, sigma[k], syndromes[mu + 1 - k]);
-      MSK_SNI_16b_inplace_refresh(sigma[k]);
-      MSK_SNI_16b_inplace_refresh(syndromes[mu + 1 - k]);
       MSK_16b_xor(d, d, tmp);
     }
   }
@@ -1192,20 +1173,23 @@ void MSK_compute_roots(MSK_uint8_t error[1 << PARAM_M],
  *
  * See @cite lin1983error (Chapter 6 - BCH Codes) for more details.
  *
+ * NI gadget: inputs only reach SNI ANDs, MSK_gf_mul and subtractions with a
+ * public constant, no refresh needed.
+ *
  * @param[out] z z(x) polynomial, array of PARAM_DELTA + 1 16-bits
  * N_SHARES-shares boolean-masked values
  * @param[in] sigma Error locator polynomial, array of 2^PARAM_FFT 16-bits
  * N_SHARES-shares boolean-masked values
- * @param[inout] degree Degree of error locator polynomial, 16-bits
- * N_SHARES-shares boolean-masked value (refreshed)
- * @param[inout] syndromes Syndromes, array of 2 * PARAM_DELTA 16-bits
- * N_SHARES-shares boolean-masked values (refreshed)
+ * @param[in] degree Degree of error locator polynomial, 16-bits
+ * N_SHARES-shares boolean-masked value
+ * @param[in] syndromes Syndromes, array of 2 * PARAM_DELTA 16-bits
+ * N_SHARES-shares boolean-masked values
  */
 void MSK_compute_z_poly(MSK_uint16_t z[PARAM_DELTA + 1],
                         const MSK_uint16_t sigma[PARAM_DELTA + 1],
                         MSK_uint16_t degree,
                         MSK_uint16_t syndromes[2 * PARAM_DELTA]) {
-  MSK_uint16_t mask;
+  MSK_uint16_t mask[PARAM_DELTA + 1]; // mask[i] computed once, used twice
   MSK_uint16_t tmp;
   MSK_uint16_t tmp2;
 
@@ -1214,29 +1198,22 @@ void MSK_compute_z_poly(MSK_uint16_t z[PARAM_DELTA + 1],
   for (size_t i = 1; i < PARAM_DELTA + 1; ++i) {
     MSK_16b_mask(tmp, (uint16_t)(i - 1));
     MSK_16b_sub(tmp2, tmp, degree);
-    MSK_SNI_16b_inplace_refresh(degree);
     MSK_16b_right_shift(tmp, tmp2, 15);
-    MSK_16b_neg(mask, tmp); // mask = -((uint16_t) (i - degree - 1) >> 15);
-    MSK_SNI_16b_and(z[i], mask, sigma[i]); // z[i] = mask & sigma[i];
+    MSK_16b_neg(mask[i], tmp); // mask = -((uint16_t) (i - degree - 1) >> 15);
+    MSK_SNI_16b_and(z[i], mask[i], sigma[i]); // z[i] = mask & sigma[i];
   }
 
   MSK_16b_xor(z[1], z[1], syndromes[0]); // z[1] ^= syndromes[0];
-  MSK_SNI_16b_inplace_refresh(syndromes[0]);
 
   for (size_t i = 2; i <= PARAM_DELTA; ++i) {
-    MSK_16b_mask(tmp, (uint16_t)(i - 1));
-    MSK_16b_sub(tmp2, tmp, degree);
-    MSK_SNI_16b_inplace_refresh(degree);
-    MSK_16b_right_shift(tmp, tmp2, 15);
-    MSK_16b_neg(mask, tmp); // mask = -((uint16_t) (i - degree - 1) >> 15);
-    MSK_SNI_16b_and(tmp, mask, syndromes[i - 1]);
-    MSK_SNI_16b_inplace_refresh(syndromes[i - 1]);
+    // mask = -((uint16_t) (i - degree - 1) >> 15); (= mask[i])
+    MSK_SNI_16b_and(tmp, mask[i], syndromes[i - 1]);
 
     MSK_16b_xor(z[i], z[i], tmp); // z[i] ^= mask & syndromes[i - 1];
 
     for (size_t j = 1; j < i; ++j) {
       MSK_gf_mul(tmp, sigma[j], syndromes[i - j - 1]);
-      MSK_SNI_16b_and(tmp2, mask, tmp);
+      MSK_SNI_16b_and(tmp2, mask[i], tmp);
       // z[i] ^= mask & PQCLEAN_HQC128_CLEAN_gf_mul(sigma[j], syndromes[i - j -
       // 1]);
       MSK_16b_xor(z[i], z[i], tmp2);
@@ -1249,10 +1226,13 @@ void MSK_compute_z_poly(MSK_uint16_t z[PARAM_DELTA + 1],
  *
  * See @cite lin1983error (Chapter 6 - BCH Codes) for more details.
  *
+ * NI gadget: masks are outputs of SNI ANDs (MSK_16b_if), products go through
+ * MSK_gf_mul / MSK_gf_inverse, no refresh needed.
+ *
  * @param[out] error_values Error values, array of PARAM_N1 16-bits
  * N_SHARES-shares boolean-masked values
- * @param[inout] z z(x) polynomial, array of PARAM_DELTA + 1 16-bits
- * N_SHARES-shares boolean-masked values (refreshed)
+ * @param[in] z z(x) polynomial, array of PARAM_DELTA + 1 16-bits
+ * N_SHARES-shares boolean-masked values
  * @param[in] [error] Error polynomial, array of 2^PARAM_M N_SHARES-shares
  * boolean-masked bytes
  */
@@ -1264,6 +1244,7 @@ void MSK_compute_error_values(MSK_uint16_t error_values[PARAM_N1],
 
   MSK_uint16_t beta_j[PARAM_DELTA] = {0};
   MSK_uint16_t e_j[PARAM_DELTA] = {0};
+  MSK_uint16_t mask1_tab[PARAM_N1]; // error[i] != 0, reused in the last loop
 
   MSK_uint16_t delta_counter = {0};
   MSK_uint16_t delta_real_value;
@@ -1286,30 +1267,23 @@ void MSK_compute_error_values(MSK_uint16_t error_values[PARAM_N1],
   for (size_t i = 0; i < PARAM_N1; i++) {
     MSK_16b_mask(found, 0); // found = 0;
     MSK_16b_eq(tmp, error16[i], zero16);
-    MSK_SNI_16b_inplace_refresh(zero16);
     // mask1 = (uint16_t) (-((int32_t)error[i]) >> 31); error[i] != 0
-    MSK_16b_if(mask1, zero16, ff16, tmp);
+    MSK_16b_if(mask1_tab[i], zero16, ff16, tmp);
 
     for (size_t j = 0; j < PARAM_DELTA; j++) {
       MSK_16b_mask(j_mask, (uint16_t)j);
       MSK_16b_eq(tmp, j_mask, delta_counter);
-      MSK_SNI_16b_inplace_refresh(delta_counter);
-      MSK_SNI_16b_inplace_refresh(zero16);
-      MSK_SNI_16b_inplace_refresh(ff16);
       // mask2 = ~((uint16_t) (-((int32_t) j ^ delta_counter) >> 31));
       // j == delta_counter
       MSK_16b_if(mask2, ff16, zero16, tmp);
-      MSK_SNI_16b_inplace_refresh(ff16);
 
       MSK_16b_semi_and(tmp, mask2, gf_exp[i]);
-      MSK_SNI_16b_and(tmp2, mask1, tmp);
+      MSK_SNI_16b_and(tmp2, mask1_tab[i], tmp);
       // beta_j[j] += mask1 & mask2 & gf_exp[i];
       MSK_16b_add(beta_j[j], beta_j[j], tmp2);
 
-      MSK_SNI_16b_inplace_refresh(mask2);
       MSK_16b_semi_and(tmp, mask2, (uint16_t)1);
-      MSK_SNI_16b_inplace_refresh(mask1);
-      MSK_SNI_16b_and(tmp2, mask1, tmp);
+      MSK_SNI_16b_and(tmp2, mask1_tab[i], tmp);
       MSK_16b_add(found, found, tmp2); // found += mask1 & mask2 & 1;
     }
     // delta_counter += found;
@@ -1327,19 +1301,15 @@ void MSK_compute_error_values(MSK_uint16_t error_values[PARAM_N1],
 
     for (size_t j = 1; j <= PARAM_DELTA; ++j) {
       MSK_gf_mul(tmp, inverse_power_j, inverse);
-      MSK_SNI_16b_inplace_refresh(inverse);
       // inverse_power_j = PQCLEAN_HQC128_CLEAN_gf_mul(inverse_power_j,
       // inverse);
       MSK_16b_to_16b_copy(inverse_power_j, tmp);
       MSK_gf_mul(tmp, inverse_power_j, z[j]);
-      MSK_SNI_16b_inplace_refresh(z[j]);
       // tmp3 ^= PQCLEAN_HQC128_CLEAN_gf_mul(inverse_power_j, z[j]);
       MSK_16b_xor(tmp3, tmp3, tmp);
     }
     for (size_t k = 1; k < PARAM_DELTA; ++k) {
       MSK_gf_mul(tmp, inverse, beta_j[(i + k) % PARAM_DELTA]);
-      MSK_SNI_16b_inplace_refresh(inverse);
-      MSK_SNI_16b_inplace_refresh(beta_j[(i + k) % PARAM_DELTA]);
       tmp[0] ^= 1;
       MSK_gf_mul(tmp2, tmp4, tmp);
       // tmp4 = PQCLEAN_HQC128_CLEAN_gf_mul(tmp4, (1 ^
@@ -1347,17 +1317,12 @@ void MSK_compute_error_values(MSK_uint16_t error_values[PARAM_N1],
       MSK_16b_to_16b_copy(tmp4, tmp2);
     }
 
-    MSK_uint16_t i_mask;
-    MSK_16b_mask(i_mask, (uint16_t)(i + 1));
-    MSK_16b_max(tmp, delta_real_value, i_mask);
-    MSK_SNI_16b_inplace_refresh(delta_real_value);
-    MSK_16b_eq(tmp2, tmp, delta_real_value);
-    MSK_SNI_16b_inplace_refresh(delta_real_value);
-    MSK_SNI_16b_inplace_refresh(zero16);
-    MSK_SNI_16b_inplace_refresh(ff16);
     // mask1 = (uint16_t) (((int16_t) i - delta_real_value) >> 15);
     // i < delta_real_value
-    MSK_16b_if(mask1, ff16, zero16, tmp2);
+    MSK_16b_mask(tmp, (uint16_t)i);
+    MSK_16b_sub(tmp2, tmp, delta_real_value);
+    MSK_16b_right_shift(tmp, tmp2, 15);
+    MSK_16b_neg(mask1, tmp);
 
     MSK_gf_inverse(tmp, tmp4);
     MSK_gf_mul(tmp2, tmp3, tmp);
@@ -1369,33 +1334,23 @@ void MSK_compute_error_values(MSK_uint16_t error_values[PARAM_N1],
   MSK_16b_mask(delta_counter, 0); // delta_counter = 0;
   for (size_t i = 0; i < PARAM_N1; ++i) {
     MSK_16b_mask(found, 0); // found = 0;
-    MSK_SNI_16b_inplace_refresh(zero16);
-    MSK_16b_eq(tmp, error16[i], zero16);
-    MSK_SNI_16b_inplace_refresh(zero16);
-    MSK_SNI_16b_inplace_refresh(ff16);
     // mask1 = (uint16_t) (-((int32_t)error[i]) >> 31);
-    // error[i] != 0
-    MSK_16b_if(mask1, zero16, ff16, tmp);
+    // error[i] != 0  (= mask1_tab[i], computed in the first loop)
 
     for (size_t j = 0; j < PARAM_DELTA; j++) {
       MSK_16b_mask(j_mask, (uint16_t)j);
 
       MSK_16b_eq(tmp, j_mask, delta_counter);
-      MSK_SNI_16b_inplace_refresh(delta_counter);
-      MSK_SNI_16b_inplace_refresh(zero16);
-      MSK_SNI_16b_inplace_refresh(ff16);
       // mask2 = ~((uint16_t) (-((int32_t) j ^ delta_counter) >> 31));
       // j == delta_counter
       MSK_16b_if(mask2, ff16, zero16, tmp);
       MSK_SNI_16b_and(tmp, mask2, e_j[j]);
-      MSK_SNI_16b_inplace_refresh(e_j[j]);
-      MSK_SNI_16b_and(tmp2, mask1, tmp);
+      MSK_SNI_16b_and(tmp2, mask1_tab[i], tmp);
       // error_values[i] += mask1 & mask2 & e_j[j];
       MSK_16b_add(error_values[i], error_values[i], tmp2);
 
       MSK_16b_semi_and(tmp, mask2, 1);
-      MSK_SNI_16b_inplace_refresh(mask1);
-      MSK_SNI_16b_and(tmp2, mask1, tmp);
+      MSK_SNI_16b_and(tmp2, mask1_tab[i], tmp);
       MSK_16b_add(found, found, tmp2); // found += mask1 & mask2 & 1;
     }
     // delta_counter += found;
@@ -1431,6 +1386,9 @@ void MSK_reed_solomon_decode(MSK_uint8_t msg[PARAM_K],
   MSK_uint16_t error_values[PARAM_N1] = {0};
   MSK_uint16_t deg;
 
+  // MIMO-SNI composition of NI bricks: the only input-output path goes through
+  // correct_errors and is cut by the final refresh of msg
+
   // Calculate the 2*PARAM_DELTA syndromes
   MSK_rs_compute_syndromes(syndromes, cdw);
 
@@ -1443,7 +1401,7 @@ void MSK_reed_solomon_decode(MSK_uint8_t msg[PARAM_K],
   MSK_compute_roots(error, sigma);
 
   // Compute the polynomial z(x)
-  MSK_SNI_16b_inplace_refresh_array(sigma, PARAM_DELTA + 1);
+  // (no refresh of sigma: its paths through the FFT end in SNI ANDs)
   MSK_compute_z_poly(z, sigma, deg, syndromes);
 
   // Compute the error values

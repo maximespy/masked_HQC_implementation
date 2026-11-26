@@ -72,19 +72,28 @@ uint16_t trailing_zero_bits_count(const uint16_t a) {
 }
 
 //------------------------ masked computations
+//
+// Security contract relied upon by reed_solomon.c:
+// - MSK_gf_mul is SNI and accepts correlated inputs (a and b may share
+//   ancestors, e.g. a == b): b is refreshed before the ANDs, and the output
+//   only depends on SNI AND outputs (no share-wise path from a or b).
+// - MSK_gf_inverse is SNI: its output only depends (share-wise) on the output
+//   of an internal MSK_gf_mul.
+// - Inputs are not modified (const).
 
 /**
  * Carryless multiplication of two boolean-masked polynomials a and b.
  *
  * @param[out] [x] Product result x = a * b, array of two N_SHARES-shares
  * boolean-masked bytes
- * @param[inout] [a] First boolean-masked polynomial operand, N_SHARES-shares
- * boolean-masked byte (refreshed)
+ * @param[in] [a] First boolean-masked polynomial operand, N_SHARES-shares
+ * boolean-masked byte
  * @param[inout] [b] Second boolean-masked polynomial operand, N_SHARES-shares
  * boolean-masked byte (refreshed)
  */
 void MSK_caryless_mul(MSK_uint8_t x[2], MSK_uint8_t a, MSK_uint8_t b) {
-  MSK_SNI_8b_inplace_refresh(a);
+  // a and b may be correlated (e.g. a == b): cut b once, then every AND gets
+  // a bit of a and the refreshed b, which have no common ancestor
   MSK_SNI_8b_inplace_refresh(b);
   memset(x, 0, N_SHARES * 2);
   for (size_t i = 0; i < 8; i++) {
@@ -98,17 +107,17 @@ void MSK_caryless_mul(MSK_uint8_t x[2], MSK_uint8_t a, MSK_uint8_t b) {
     MSK_uint8_t u;
     MSK_SNI_8b_and(u, t, b);
 
+    // u is a fresh SNI AND output: its two linear uses (x[0], x[1]) only
+    // reconverge in linear operations, no refresh needed
     if (i > 0) {
       for (size_t d = 0; d < N_SHARES; d++) {
         x[1][d] ^= (u[d] >> (8 - i));
       }
-      MSK_SNI_8b_inplace_refresh(u);
       for (size_t d = 0; d < N_SHARES; d++) {
         x[0][d] ^= (u[d] & (((uint8_t)(1) << (8 - i)) - 1)) << i;
       }
     } else {
       MSK_8b_to_8b_copy(x[0], u);
-      MSK_SNI_8b_inplace_refresh(x[0]);
     }
   }
 }
@@ -117,13 +126,16 @@ void MSK_caryless_mul(MSK_uint8_t x[2], MSK_uint8_t a, MSK_uint8_t b) {
  * @brief Reduce boolean-masked polynomial a modulo primitive polynomial
  * GF_POLY.
  *
+ * Linear (share-wise) operation, no refresh: in MSK_gf_mul its input only
+ * depends on SNI AND outputs.
+ *
  * Note: loops are interchanged to move shares manipulation away from each
  * other
  *
  * @param[out] [x] Reduced polynomial (x = a mod GF_POLY), 16-bits
  * N_SHARES-shares boolean-masked value
  * @param[inout] [a] Input polynomial of degree less than 64, 64-bits
- * N_SHARES-shares boolean-masked value (refreshed)
+ * N_SHARES-shares boolean-masked value (overwritten)
  * @param[in] deg Degree of polynomial a
  */
 void MSK_gf_reduce(MSK_uint16_t x, MSK_uint64_t a, const size_t deg) {
@@ -135,7 +147,6 @@ void MSK_gf_reduce(MSK_uint16_t x, MSK_uint64_t a, const size_t deg) {
 
   // Reduce
   for (size_t i = 0; i < steps; i++) {
-    MSK_SNI_64b_inplace_refresh(a); // no path from input to output
     for (size_t d = 0; d < N_SHARES; d++) {
       mod[d] = a[d] >> PARAM_M;
       a[d] &= (1 << PARAM_M) - 1;
@@ -153,25 +164,24 @@ void MSK_gf_reduce(MSK_uint16_t x, MSK_uint64_t a, const size_t deg) {
       }
       x[d] = a[d] & 0xFFFF;
     }
-    MSK_SNI_16b_inplace_refresh(x);
-    // MSK_64b_refresh(mod);
   }
 }
 
 /**
  * @brief Square boolean-masked element of GF
  *
+ * Squaring is GF(2)-linear in GF(2^8): computed share-wise, no AND and no
+ * refresh. NI (share-wise path from a to x).
+ *
  * @param[out] [x] Square of a (x = a^2), 16-bits N_SHARES-shares boolean-masked
  * value
- * @param[inout] [a] Input element of GF, 16-bits N_SHARES-shares boolean-masked
- * value (refreshed)
+ * @param[in] [a] Input element of GF, 16-bits N_SHARES-shares boolean-masked
+ * value
  */
-void MSK_gf_square(MSK_uint16_t x, MSK_uint16_t a) {
-  MSK_uint16_t b;
-  MSK_16b_to_16b_copy(b, a);
-  MSK_SNI_16b_inplace_refresh(a);
-  MSK_gf_mul(x, a, b);
-  MSK_SNI_16b_inplace_refresh(x); // no path from input to output
+void MSK_gf_square(MSK_uint16_t x, const MSK_uint16_t a) {
+  for (size_t d = 0; d < N_SHARES; d++) {
+    x[d] = gf_square(a[d]);
+  }
 }
 
 void MSK_gf_inverse(MSK_uint16_t x, MSK_uint16_t a) {
@@ -179,22 +189,18 @@ void MSK_gf_inverse(MSK_uint16_t x, MSK_uint16_t a) {
   MSK_uint16_t tmp2;
   MSK_uint16_t inv2;
 
-  MSK_SNI_16b_inplace_refresh(a); // no path from input to output
-
-  MSK_gf_square(inv2, a); // a^2
-  MSK_SNI_16b_inplace_refresh(a);
+  // No refresh: MSK_gf_mul accepts correlated inputs, and the output x only
+  // depends (share-wise, through squarings) on the output of a MSK_gf_mul,
+  // so there is no path from input to output.
+  MSK_gf_square(inv2, a);    // a^2
   MSK_gf_mul(tmp1, inv2, a); // a^3
-  MSK_SNI_16b_inplace_refresh(inv2);
   MSK_gf_square(x, inv2);    // a^4
   MSK_gf_mul(tmp2, x, tmp1); // a^7
-  MSK_SNI_16b_inplace_refresh(x);
   MSK_gf_mul(tmp1, x, tmp2); // a^11
-  MSK_SNI_16b_inplace_refresh(x);
   MSK_gf_mul(inv2, tmp1, x); // a^15
   MSK_gf_square(x, inv2);    // a^30
   MSK_gf_square(inv2, x);    // a^60
   MSK_gf_square(x, inv2);    // a^120
-  MSK_SNI_16b_inplace_refresh(tmp2);
   MSK_gf_mul(inv2, x, tmp2); // a^127
   MSK_gf_square(x, inv2);    // a^254
 }
@@ -223,7 +229,8 @@ void MSK_semi_gf_mul(MSK_uint16_t x, MSK_uint16_t a, const uint16_t b) {
 }
 
 void MSK_8b_semi_gf_mul(MSK_uint8_t x, MSK_uint8_t a, const uint8_t b) {
-  MSK_SNI_8b_inplace_refresh(a);
+  // Linear (share-wise), no refresh: its only caller MSK_rs_encode refreshes
+  // msg once before the products
   for (size_t i = 0; i < N_SHARES; i++) {
     x[i] = (uint8_t)gf_mul(a[i], b);
   }
